@@ -28,6 +28,8 @@ object Insights {
     data class Settlement(val debits: List<Debit>, val unappliedCredit: Map<String, Long>) {
         fun settled(periodId: String): Long = debits.filter { it.periodId == periodId }.sumOf { it.amount - it.open }
         fun billed(periodId: String): Long = debits.filter { it.periodId == periodId }.sumOf { it.amount }
+        /** Still unpaid from before [date] (earlier months and balances from before the app). */
+        fun openBefore(date: Long): Long = debits.filter { it.date < date }.sumOf { it.open }
         fun openFor(unitId: String): List<Debit> = debits.filter { it.unitId == unitId && it.open > 0 }
     }
 

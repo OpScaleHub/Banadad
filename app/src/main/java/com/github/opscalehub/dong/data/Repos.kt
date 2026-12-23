@@ -425,6 +425,15 @@ class BuildingRepository(private val r: Repos) {
         r.journal.audit(buildingId, "REORDER_UNITS", "building", buildingId, orderedIds.joinToString("، ") { byId.getValue(it).label })
     }
 
+    /** Adds a unit after setup, next to its floor when the list runs by floor (see Floors.insertIndex). */
+    suspend fun addUnit(u: UnitEntity): String = r.tx {
+        val before = dao.units(u.buildingId).filter { it.id != u.id }
+        saveUnit(u.copy(sortOrder = nextUnitSortOrder(u.buildingId)))
+        val at = com.github.opscalehub.dong.domain.building.Floors.insertIndex(before.map { it.floor }, u.floor)
+        if (at < before.size) reorderUnits(u.buildingId, before.map { it.id }.toMutableList().apply { add(at, u.id) })
+        u.id
+    }
+
     suspend fun nextUnitSortOrder(buildingId: String) = (dao.units(buildingId).maxOfOrNull { it.sortOrder } ?: 0) + 1
 
     /** Records an occupancy change effective from [effectiveFrom]. History is kept; finalized snapshots are unaffected. */

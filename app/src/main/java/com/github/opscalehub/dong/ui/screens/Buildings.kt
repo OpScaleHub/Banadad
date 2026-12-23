@@ -17,6 +17,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -90,12 +95,29 @@ fun WelcomeScreen(vm: AppViewModel) {
     }
 }
 
-/** One editable unit row in the wizard; all fields stay text until [toDraft]. */
-data class UnitRow(val label: String, val floor: String, val area: String, val occupants: String, val parking: Int = 0) {
+/**
+ * One editable unit row in the wizard; the fields stay text until [toDraft]. [halves] is the unit's
+ * multiplier of the monthly charge (2 = «۱ برابر»): kept here, not by position, so that removing or
+ * moving a row never gives one unit's multiplier to another.
+ */
+data class UnitRow(val label: String, val floor: Int, val area: String, val occupants: String, val parking: Int = 0, val halves: Long = 2) {
     /** Area may be left empty (unknown); everything else is required. */
-    val valid: Boolean get() = label.isNotBlank() && Fmt.parseLong(floor) != null && (area.isBlank() || Fmt.parseCubicMeters(area) != null) &&
+    val valid: Boolean get() = label.isNotBlank() && (area.isBlank() || Fmt.parseCubicMeters(area) != null) &&
         Fmt.parseLong(occupants)?.let { it >= 0 } == true
-    fun toDraft() = BuildingRepository.UnitDraft(label.trim(), Fmt.parseLong(floor)!!.toInt(), (Fmt.parseCubicMeters(area) ?: 0) / 10, Fmt.parseLong(occupants)!!.toInt(), parking)
+    fun toDraft() = BuildingRepository.UnitDraft(label.trim(), floor, (Fmt.parseCubicMeters(area) ?: 0) / 10, Fmt.parseLong(occupants)!!.toInt(), parking)
+}
+
+/** The wizard survives Android closing the app in the background: a building of 20 units is a lot to type twice. */
+internal val UnitRowsSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<UnitRow>, String>(
+    save = { l -> l.flatMap { listOf(it.label, it.floor.toString(), it.area, it.occupants, it.parking.toString(), it.halves.toString()) } },
+    restore = { l -> mutableStateListOf<UnitRow>().apply { l.chunked(6).forEach { add(UnitRow(it[0], it[1].toInt(), it[2], it[3], it[4].toInt(), it[5].toLong())) } } },
+)
+
+/** Why the units step cannot go on, or null when it can. */
+internal fun unitsProblem(rows: List<UnitRow>): String? {
+    if (rows.isEmpty()) return S.whyNoUnits
+    rows.forEachIndexed { i, r -> if (!r.valid) return S.whyUnitIncomplete.format(if (r.label.isBlank()) S.rowNumber.format(Fmt.number(i + 1L)) else "${S.unit} ${Fmt.ltr(r.label)}") }
+    return rows.groupingBy { it.label.trim() }.eachCount().entries.firstOrNull { it.value > 1 }?.let { S.whyUnitTwice.format(Fmt.ltr(it.key)) }
 }
 
 /**
@@ -113,33 +135,49 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
     var address by rememberSaveable { mutableStateOf("") }
     val floors = rememberCount(4)
     val perFloor = rememberCount(2)
-    val rows = remember { mutableStateListOf<UnitRow>() }
     var parkingAll by rememberSaveable { mutableIntStateOf(1) }
+    val basements = rememberCount(0)
+    var ground by rememberSaveable { mutableStateOf(false) }
+    val rows = rememberSaveable(saver = UnitRowsSaver) { mutableStateListOf() }
+    // The list as generated: making it again asks first when the manager has changed something.
+    val generated = rememberSaveable(saver = UnitRowsSaver) { mutableStateListOf() }
+    var confirmRegenerate by remember { mutableStateOf(false) }
+    fun generate() {
+        rows.clear()
+        com.github.opscalehub.dong.domain.building.Floors.generate((basements.value ?: 0).coerceIn(0, 1000).toInt(), ground, (floors.value ?: 0).coerceIn(0, 1000).toInt(), (perFloor.value ?: 0).coerceIn(0, 1000).toInt())
+            .forEach { rows += UnitRow(com.github.opscalehub.dong.i18n.Fa.unitLabel(it.floor, it.number), it.floor, "", "2", parkingAll) }
+        generated.clear(); generated.addAll(rows)
+    }
     var water by rememberSaveable { mutableStateOf(BuildingRepository.WaterSetup.SHARED) }
     var gas by rememberSaveable { mutableStateOf(false) }
     var fixed by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var basis by rememberSaveable { mutableStateOf(BuildingRepository.FixedBasis.PER_UNIT) }
     val mf = MoneyFormat(0, 10, S.showToman)
-    val rate = remember { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
-    val rateM2 = remember { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
-    val ratePeople = remember { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
-    val rateBase = remember { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    val moneySaver = com.github.opscalehub.dong.ui.numberSaver({ mf.parse(it) }, true, mf.unitName)
+    val rate = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    val rateM2 = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    val ratePeople = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    val rateBase = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
     var differ by rememberSaveable { mutableStateOf(false) }
-    val weights = remember { mutableStateListOf<Long>() }
-    val cash = remember { NumberFieldState("0", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    val cash = rememberSaveable(saver = moneySaver) { NumberFieldState("0", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
     // Past balances per unit, keyed by label so they survive going back and reordering.
     // An explicit answer, not a switch that defaults to off: a skipped past debt shows up nowhere.
     var pastBalances by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val pastAmounts = remember { androidx.compose.runtime.mutableStateMapOf<String, NumberFieldState>() }
-    val pastOwes = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val pastAmounts = rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, NumberFieldState>, String>(
+        { m -> m.flatMap { listOf(it.key, it.value.text) } },
+        { l -> androidx.compose.runtime.mutableStateMapOf<String, NumberFieldState>().apply { l.chunked(2).forEach { put(it[0], NumberFieldState(it[1], { t -> mf.parse(t) }, grouped = true, unit = mf.unitName)) } } },
+    )) { androidx.compose.runtime.mutableStateMapOf() }
+    val pastOwes = rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>, String>(
+        { m -> m.flatMap { listOf(it.key, it.value.toString()) } },
+        { l -> androidx.compose.runtime.mutableStateMapOf<String, Boolean>().apply { l.chunked(2).forEach { put(it[0], it[1].toBoolean()) } } },
+    )) { androidx.compose.runtime.mutableStateMapOf() }
     fun pastField(label: String) = pastAmounts.getOrPut(label.trim()) { NumberFieldState("0", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
     fun pastSigned(): List<Long?> = rows.map { signedOpening(pastField(it.label), pastOwes[it.label.trim()] ?: true) }
-    val unitsValid = rows.isNotEmpty() && rows.all { it.valid } && rows.map { it.label.trim() }.toSet().size == rows.size
     val areasKnown = rows.all { (Fmt.parseCubicMeters(it.area) ?: 0) > 0 }
     fun plan(): BuildingRepository.ChargePlan.Fixed = when (basis) {
         BuildingRepository.FixedBasis.PER_UNIT -> {
-            // [weights] holds halves («½ برابر» = 1); stored as whole multipliers unless a half is used.
-            val w = if (differ) com.github.opscalehub.dong.ui.halvesToWeights(rows.indices.map { weights.getOrElse(it) { 2L } }) else null
+            // Rows hold halves («½ برابر» = 1); stored as whole multipliers unless a half is used.
+            val w = if (differ) com.github.opscalehub.dong.ui.halvesToWeights(rows.map { it.halves }) else null
             BuildingRepository.ChargePlan.Fixed(perUnit = rate.value ?: 0, unitWeights = w?.first, weightScale = w?.second ?: 1)
         }
         BuildingRepository.FixedBasis.PER_PERSON -> BuildingRepository.ChargePlan.Fixed(perPerson = rate.value ?: 0)
@@ -156,6 +194,9 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
     })
     val titles = listOf(S.setupStep1, S.setupStep2, S.setupStepBills, S.setupStepCharge, S.setupStep3)
 
+    // The phone's back button goes one step back; it used to leave the wizard and lose everything.
+    androidx.activity.compose.BackHandler(enabled = step > 0) { step-- }
+    if (confirmRegenerate) com.github.opscalehub.dong.ui.ConfirmDialog(S.regenerateTitle, S.regenerateBody, { confirmRegenerate = false }, { confirmRegenerate = false; generate() }, S.generateUnitsButton)
     Column(Modifier.fillMaxWidth()) {
         LinearProgressIndicator(progress = { (step + 1) / titles.size.toFloat() }, modifier = Modifier.fillMaxWidth())
         Text("${Fmt.number((step + 1).toLong())} ${S.of} ${Fmt.number(titles.size.toLong())} — ${titles[step]}",
@@ -178,16 +219,10 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                 1 -> ScreenList {
                     item {
                         SectionCard(S.generateUnits) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumberInput(S.floorsCount, floors, Modifier.weight(1f))
-                                NumberInput(S.unitsPerFloor, perFloor, Modifier.weight(1f))
-                            }
-                            OutlinedButton(onClick = {
-                                rows.clear()
-                                for (f in 1..(floors.value ?: 0).toInt().coerceIn(0, 60)) for (u in 1..(perFloor.value ?: 0).toInt().coerceIn(0, 20)) {
-                                    rows += UnitRow(Fmt.digits("$f-$u"), f.toString(), "", "2", parkingAll)
-                                }
-                            }) { Text(S.generateUnitsButton) }
+                            com.github.opscalehub.dong.ui.TilePair({ m -> NumberInput(S.floorsCount, floors, m) }, { m -> NumberInput(S.unitsPerFloor, perFloor, m) })
+                            com.github.opscalehub.dong.ui.SwitchRow(S.groundUnits, ground, { ground = it })
+                            NumberInput(S.basements, basements, supporting = S.basementsHint)
+                            OutlinedButton(onClick = { if (rows.toList() == generated.toList()) generate() else confirmRegenerate = true }) { Text(S.generateUnitsButton) }
                             Text(S.parkingForAll, style = MaterialTheme.typography.labelLarge)
                             ParkingChips(parkingAll) { n -> parkingAll = n; rows.indices.forEach { rows[it] = rows[it].copy(parking = n) } }
                             Hint(S.unitsHint)
@@ -198,7 +233,7 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                             onUp = if (i > 0) ({ rows.add(i - 1, rows.removeAt(i)) }) else null,
                             onDown = if (i < rows.size - 1) ({ rows.add(i + 1, rows.removeAt(i)) }) else null)
                     }
-                    item { TextButton(onClick = { rows += UnitRow("", "1", "", "2", parkingAll) }) { Text(S.addRow) } }
+                    item { TextButton(onClick = { rows += UnitRow("", rows.lastOrNull()?.floor ?: 1, "", "2", parkingAll) }) { Text(S.addRow) } }
                     if (rows.size > 1) item { Hint(S.moveHint) }
                 }
                 2 -> ScreenList {
@@ -245,9 +280,9 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                             if (basis == BuildingRepository.FixedBasis.PER_UNIT) {
                                 com.github.opscalehub.dong.ui.SwitchRow(S.unitsDiffer, differ, { differ = it }, supporting = S.unitsDifferHint)
                                 if (differ) com.github.opscalehub.dong.ui.MultiplierEditor(
-                                    rows.map { com.github.opscalehub.dong.ui.MultiplierRow("${S.unit} ${Fmt.ltr(it.label)}", Fmt.parseLong(it.floor)?.toInt() ?: 1) },
-                                    rows.indices.map { weights.getOrElse(it) { 2L } },
-                                ) { w -> weights.clear(); weights.addAll(w) }
+                                    rows.map { com.github.opscalehub.dong.ui.MultiplierRow("${S.unit} ${Fmt.ltr(it.label)}", it.floor) },
+                                    rows.map { it.halves },
+                                ) { w -> rows.indices.forEach { i -> rows[i] = rows[i].copy(halves = w.getOrElse(i) { 2L }) } }
                             }
                             val p = plan()
                             if (p.perM2 > 0 && !areasKnown) Hint(S.needAreas, MaterialTheme.colorScheme.error)
@@ -283,14 +318,24 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A greyed-out button alone left people guessing: say what is missing.
+        val amountsOk = cash.valid && (pastBalances != true || pastSigned().all { it != null })
+        val why = when (step) {
+            0 -> if (name.isBlank()) S.whyName else null
+            1 -> unitsProblem(rows)
+            3 -> if (planValid) null else if (fixed == null) S.whyChargeKind else S.whyChargeAmount
+            4 -> if (!amountsOk) S.whyAmounts else if (pastBalances == null) S.whyPast else null
+            else -> null
+        }
+        if (why != null) Text(why, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (step > 0) OutlinedButton(onClick = { step-- }) { Text(S.previousStep) } else if (onCancel != null) TextButton(onClick = onCancel) { Text(S.cancel) }
             Spacer(Modifier.weight(1f))
             when (step) {
-                0 -> Button(onClick = { step = 1 }, enabled = name.isNotBlank()) { Text(S.next) }
-                1 -> Button(onClick = { step = 2 }, enabled = unitsValid) { Text(S.next) }
+                0 -> Button(onClick = { step = 1 }, enabled = why == null) { Text(S.next) }
+                1 -> Button(onClick = { step = 2 }, enabled = why == null) { Text(S.next) }
                 2 -> Button(onClick = { step = 3 }) { Text(S.next) }
-                3 -> Button(onClick = { step = 4 }, enabled = planValid) { Text(S.next) }
+                3 -> Button(onClick = { step = 4 }, enabled = why == null) { Text(S.next) }
                 else -> Button(onClick = {
                     vm.run(S.saved, onSuccess = onDone) {
                         val plan = if (fixed == true) plan() else BuildingRepository.ChargePlan.SplitBills
@@ -298,7 +343,7 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                             BuildingRepository.SharedBills(water, gas), if (pastBalances == true) pastSigned().map { it!! } else emptyList())
                         vm.select(id)
                     }
-                }, enabled = cash.valid && pastBalances != null && (pastBalances == false || pastSigned().all { it != null })) { Text(S.finish) }
+                }, enabled = why == null) { Text(S.finish) }
             }
         }
     }
@@ -329,10 +374,10 @@ private fun ChoiceCard(title: String, body: String, selected: Boolean, onClick: 
 @Composable
 fun MoveButtons(onUp: (() -> Unit)?, onDown: (() -> Unit)?) {
     androidx.compose.material3.IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null) {
-        Text("▲", Modifier.semantics { contentDescription = S.moveUp })
+        Icon(Icons.Filled.KeyboardArrowUp, S.moveUp)
     }
     androidx.compose.material3.IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null) {
-        Text("▼", Modifier.semantics { contentDescription = S.moveDown })
+        Icon(Icons.Filled.KeyboardArrowDown, S.moveDown)
     }
 }
 
@@ -343,24 +388,28 @@ private fun ParkingChips(count: Int, onChange: (Int) -> Unit) =
 
 @Composable
 private fun UnitRowEditor(r: UnitRow, onChange: (UnitRow) -> Unit, onRemove: () -> Unit, onUp: (() -> Unit)?, onDown: (() -> Unit)?) {
-    val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+    // Two fields to a line and wrapping controls: four fields in one line broke their names in the
+    // middle and pushed ▼ off a phone with large text.
+    SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(r.label, { onChange(r.copy(label = it)) }, Modifier.weight(1.1f), label = { Text(S.unit) }, singleLine = true, isError = r.label.isBlank())
-            OutlinedTextField(r.floor, { onChange(r.copy(floor = it)) }, Modifier.weight(0.8f), label = { Text(S.floor) }, singleLine = true, keyboardOptions = num, visualTransformation = PersianDigitsTransformation)
-            OutlinedTextField(r.area, { onChange(r.copy(area = it)) }, Modifier.weight(1f), label = { Text(S.areaShort) }, singleLine = true, keyboardOptions = num, visualTransformation = PersianDigitsTransformation)
-            OutlinedTextField(r.occupants, { onChange(r.copy(occupants = it)) }, Modifier.weight(0.8f), label = { Text(S.people) }, singleLine = true, keyboardOptions = num, visualTransformation = PersianDigitsTransformation)
-            TextButton(onClick = onRemove, modifier = Modifier.width(48.dp)) { Text("✕") }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(S.parkingLabel, style = MaterialTheme.typography.labelLarge)
-            ParkingChips(r.parking) { onChange(r.copy(parking = it)) }
-            Spacer(Modifier.weight(1f))
+            OutlinedTextField(r.label, { onChange(r.copy(label = it)) }, Modifier.weight(1f), label = { Text(S.unit) }, singleLine = true, isError = r.label.isBlank())
             // Move the row, e.g. an extra unit added at the end that belongs on the first floor.
             MoveButtons(onUp, onDown)
+            androidx.compose.material3.IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, "${S.delete} ${S.unit} ${r.label}") }
         }
+        com.github.opscalehub.dong.ui.FloorStepper(r.floor) { onChange(r.copy(floor = it)) }
+        com.github.opscalehub.dong.ui.TilePair(
+            { m -> RowField(S.people, r.occupants, m) { onChange(r.copy(occupants = it)) } },
+            { m -> RowField(S.areaShort, r.area, m) { onChange(r.copy(area = it)) } })
+        Text(S.parkingLabel, style = MaterialTheme.typography.labelLarge)
+        ParkingChips(r.parking) { onChange(r.copy(parking = it)) }
     }
 }
+
+@Composable
+private fun RowField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) =
+    OutlinedTextField(value, onChange, modifier, label = { Text(label) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), visualTransformation = PersianDigitsTransformation)
 
 @Composable
 fun BuildingsScreen(vm: AppViewModel, nav: NavController) {

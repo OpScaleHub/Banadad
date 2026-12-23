@@ -1,7 +1,11 @@
 package com.github.opscalehub.dong.ui
 
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -84,12 +88,16 @@ import com.github.opscalehub.dong.i18n.Fmt
 /** Standard scrollable screen body with 16dp gutters. */
 @Composable
 fun ScreenList(content: LazyListScope.() -> Unit) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        content = content,
-    )
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // On a tablet or in landscape the column stays readable, centred; the whole width still scrolls.
+        val side = maxOf(16.dp, (maxWidth - MAX_CONTENT) / 2)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -107,10 +115,12 @@ fun SectionCard(title: String? = null, modifier: Modifier = Modifier, subtitle: 
 fun Hint(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = color)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KeyValue(key: String, value: String, strong: Boolean = false, valueColor: Color = Color.Unspecified) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(key, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    // The value moves to its own line when both do not fit (large text), instead of squeezing the name.
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.Center) {
+        Text(key, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
         Text(value, style = if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
             fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal, color = valueColor, textAlign = TextAlign.End)
     }
@@ -129,8 +139,10 @@ fun EmptyText(text: String = S.empty) = Text(text, style = MaterialTheme.typogra
 
 @Composable
 fun Badge(text: String, color: Color = MaterialTheme.colorScheme.secondaryContainer) {
-    AssistChip(onClick = {}, label = { Text(text, style = MaterialTheme.typography.labelSmall) },
-        colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(containerColor = color))
+    // Not a chip: it does nothing, and TalkBack announced it as a button.
+    androidx.compose.material3.Surface(color = color, contentColor = androidx.compose.material3.contentColorFor(color), shape = MaterialTheme.shapes.small) {
+        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
+    }
 }
 
 @Composable
@@ -171,20 +183,25 @@ class NumberFieldState(initial: String, private val parser: (String) -> Long?, v
     val valid: Boolean get() = value != null
 }
 
+/** Keeps what was typed when Android closes the app in the background and brings it back. */
+fun numberSaver(parser: (String) -> Long?, grouped: Boolean = false, unit: String? = null) =
+    androidx.compose.runtime.saveable.Saver<NumberFieldState, String>({ it.text }, { NumberFieldState(it, parser, grouped, unit) })
+
 /** Money typed in the display unit (e.g. Toman); [value] is exact stored minor units. */
 @Composable
 fun rememberMoney(initial: Long? = null): NumberFieldState {
     val mf = LocalMoney.current
-    return remember(mf) {
-        NumberFieldState(initial?.let { Fmt.moneyIn(it, mf.minorDigits, mf.divisor, persian = false).replace(",", "") } ?: "", { mf.parse(it) }, grouped = true, unit = mf.unitName)
+    val parse: (String) -> Long? = { mf.parse(it) }
+    return rememberSaveable(mf, saver = numberSaver(parse, true, mf.unitName)) {
+        NumberFieldState(initial?.let { Fmt.moneyIn(it, mf.minorDigits, mf.divisor, persian = false).replace(",", "") } ?: "", parse, grouped = true, unit = mf.unitName)
     }
 }
 
 @Composable
-fun rememberCubic(initial: Long? = null) = remember { NumberFieldState(initial?.let { Fmt.cubicMeters(it) } ?: "", parser = { Fmt.parseCubicMeters(it) }) }
+fun rememberCubic(initial: Long? = null) = rememberSaveable(saver = numberSaver({ Fmt.parseCubicMeters(it) })) { NumberFieldState(initial?.let { Fmt.cubicMeters(it) } ?: "", parser = { Fmt.parseCubicMeters(it) }) }
 
 @Composable
-fun rememberCount(initial: Long? = null) = remember { NumberFieldState(initial?.let { Fmt.digits(it.toString()) } ?: "", parser = { Fmt.parseLong(it) }) }
+fun rememberCount(initial: Long? = null) = rememberSaveable(saver = numberSaver({ Fmt.parseLong(it) })) { NumberFieldState(initial?.let { Fmt.digits(it.toString()) } ?: "", parser = { Fmt.parseLong(it) }) }
 
 /**
  * Shows typed digits as grouped Persian digits («۱٬۸۰۰٬۰۰۰») while the field
@@ -256,7 +273,8 @@ class DateFieldState(initial: Long?, val calendar: CalendarSystem) {
 }
 
 @Composable
-fun rememberDate(initial: Long?, calendar: CalendarSystem = CalendarSystem.JALALI) = remember { DateFieldState(initial, calendar) }
+fun rememberDate(initial: Long?, calendar: CalendarSystem = CalendarSystem.JALALI) = rememberSaveable(calendar,
+    saver = androidx.compose.runtime.saveable.Saver<DateFieldState, String>({ it.text }, { t -> DateFieldState(null, calendar).also { it.text = t } })) { DateFieldState(initial, calendar) }
 
 @Composable
 fun DateInput(label: String, state: DateFieldState, today: Long, modifier: Modifier = Modifier, allowEmpty: Boolean = false) {
@@ -316,7 +334,7 @@ fun DatePickerDialog(initial: Long, today: Long, calendar: CalendarSystem, onDis
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth()) {
                     S.weekDays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -355,9 +373,9 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, sub: S
     Card(modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(14.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = valueColor, maxLines = 1)
-            if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FitText(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = valueColor)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -365,8 +383,21 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, sub: S
 /** A unit's label in a rounded chip («۲-۱»), used as an avatar in lists. */
 @Composable
 fun UnitChip(label: String, container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.secondaryContainer) {
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(container), contentAlignment = Alignment.Center) {
-        Text(Fmt.digits(label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
+    // Wider for long labels («منفی ۱-۲»), up to a limit; past it the text shrinks.
+    Box(Modifier.widthIn(min = 44.dp, max = 88.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(container).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        FitText(Fmt.ltr(Fmt.digits(label)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer, textAlign = TextAlign.Center)
+    }
+}
+
+/** Floor of a unit, by buttons: many number keyboards have no minus key for the floors below ground. */
+@Composable
+fun FloorStepper(floor: Int, modifier: Modifier = Modifier, onChange: (Int) -> Unit) {
+    val range = com.github.opscalehub.dong.domain.building.Floors.MIN..com.github.opscalehub.dong.domain.building.Floors.MAX
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.material3.FilledTonalIconButton(onClick = { onChange(floor - 1) }, Modifier.size(48.dp).semantics { contentDescription = S.floorDown }, enabled = floor > range.first) { Text("−") }
+        Text(com.github.opscalehub.dong.i18n.Fa.floor(floor), Modifier.widthIn(min = 72.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        androidx.compose.material3.FilledTonalIconButton(onClick = { onChange(floor + 1) }, Modifier.size(48.dp).semantics { contentDescription = S.floorUp }, enabled = floor < range.last) { Text("+") }
     }
 }
 
@@ -412,20 +443,21 @@ fun <T> Dropdown(label: String, options: List<T>, selected: T?, onSelect: (T) ->
 
 @Composable
 fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, supporting: String? = null) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
             if (supporting != null) Hint(supporting)
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
 @Composable
 fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = onChange)
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onChange).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }

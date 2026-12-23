@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.github.opscalehub.dong.data.Insights
-import com.github.opscalehub.dong.data.db.PeriodStatus
 import com.github.opscalehub.dong.i18n.Fmt
 import com.github.opscalehub.dong.io.CsvExporter
 import com.github.opscalehub.dong.io.WorkbookExporter
@@ -45,7 +44,6 @@ import com.github.opscalehub.dong.ui.charts.ColumnGroup
 import com.github.opscalehub.dong.ui.charts.GroupedColumns
 import com.github.opscalehub.dong.ui.charts.HBar
 import com.github.opscalehub.dong.ui.charts.HBars
-import com.github.opscalehub.dong.ui.charts.Ring
 import com.github.opscalehub.dong.ui.charts.Sparkline
 import com.github.opscalehub.dong.ui.charts.Step
 import com.github.opscalehub.dong.ui.charts.Waterfall
@@ -67,7 +65,8 @@ fun ReportsScreen(vm: AppViewModel, @Suppress("UNUSED_PARAMETER") nav: NavContro
     val mf = LocalMoney.current
     var selectedId by remember { mutableStateOf<String?>(null) }
     val sorted = periods.sortedByDescending { it.startDate }
-    val selected = sorted.firstOrNull { it.id == selectedId } ?: sorted.firstOrNull { it.status == PeriodStatus.FINALIZED } ?: sorted.firstOrNull()
+    val selected = sorted.firstOrNull { it.id == selectedId } ?: data?.let { com.github.opscalehub.dong.data.collectionMonth(it, vm.today) }?.let { m -> sorted.firstOrNull { it.id == m.id } }
+        ?: sorted.firstOrNull { it.startDate <= vm.today } ?: sorted.firstOrNull()
 
     fun save(uri: android.net.Uri?, write: suspend (java.io.OutputStream) -> Unit) {
         if (uri == null) return
@@ -102,23 +101,7 @@ fun ReportsScreen(vm: AppViewModel, @Suppress("UNUSED_PARAMETER") nav: NavContro
         if (p != null) {
             // ---- collection ------------------------------------------------
             item {
-                val c = Insights.collection(d, p.id)
-                SectionCard("${S.collectionRate} — ${p.name}") {
-                    if (c.billed <= 0) {
-                        Hint(S.afterClosing)
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Ring(c.perMille, Fmt.digits("${c.perMille / 10}") + "٪", S.collected, description = "${S.collectionRate} ${p.name}: ${mf.format(c.collected)} ${S.of} ${mf.format(c.billed)}")
-                            Spacer(Modifier.width(16.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${S.billed}: ${mf.withUnit(c.billed)}", style = MaterialTheme.typography.bodyMedium)
-                                Text("${S.collected}: ${mf.withUnit(c.collected)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                Text("${S.remaining}: ${mf.withUnit(c.outstanding)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        SummaryShareButton(vm, building, p)
-                    }
-                }
+                CollectionCard(d, p, mf) { SummaryShareButton(vm, building, p) }
             }
             // ---- cash flow ---------------------------------------------------
             item {

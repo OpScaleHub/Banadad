@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -35,6 +34,20 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -142,13 +155,20 @@ fun DongRoot(vm: AppViewModel = viewModel()) {
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route ?: Routes.HOME
         val isTab = tabs.any { it.route == route }
+        val wide = wideWindow()
+        // «خانه» always shows Home: its step cards open other tabs' screens on top of Home, and
+        // restoring Home's saved stack would bring those back instead.
+        fun open(t: Tab) {
+            if (t.route == Routes.HOME) { if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigate(Routes.HOME) }
+            else nav.navigate(t.route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true }
+        }
         var switcher by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf<String?>(null) }
         help?.let { text ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { help = null },
                 title = { Text(S.helpTitle) },
-                text = { Text(text) },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(text) } },
                 confirmButton = { TextButton(onClick = { help = null }) { Text(S.gotIt) } },
             )
         }
@@ -156,7 +176,7 @@ fun DongRoot(vm: AppViewModel = viewModel()) {
             topBar = {
                 Column {
                     TopAppBar(
-                        title = {
+                        title = { MaxFontScale(1.5f) {
                             if (route == Routes.HOME) {
                                 TextButton(onClick = { switcher = true }) {
                                     Text(current.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
@@ -169,7 +189,7 @@ fun DongRoot(vm: AppViewModel = viewModel()) {
                             } else {
                                 Text(titleFor(route), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        },
+                        } },
                         navigationIcon = {
                             if (!isTab) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, S.back) }
                         },
@@ -181,21 +201,12 @@ fun DongRoot(vm: AppViewModel = viewModel()) {
                 }
             },
             bottomBar = {
-                if (isTab) {
-                    NavigationBar {
-                        tabs.forEach { t ->
-                            NavigationBarItem(
-                                selected = route == t.route,
-                                onClick = {
-                                    // «خانه» always shows Home: its step cards open other tabs' screens on top of
-                                    // Home, and restoring Home's saved stack would bring those back instead.
-                                    if (t.route == Routes.HOME) { if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigate(Routes.HOME) }
-                                    else nav.navigate(t.route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true }
-                                },
-                                icon = { Icon(t.icon, null) },
-                                // One line always: with a large system font «هزینه‌ها» broke at its ZWNJ into two lines.
-                                label = { Text(t.label, maxLines = 1, softWrap = false) },
-                            )
+                if (isTab && !wide) {
+                    // Material's bar puts 8dp between items, which cut the selection pill at the screen edge
+                    // on 320dp phones; the same bar without the gaps fits five tabs.
+                    Surface(color = NavigationBarDefaults.containerColor) {
+                        Row(Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).defaultMinSize(minHeight = 80.dp).selectableGroup()) {
+                            tabs.forEach { t -> NavigationBarItem(route == t.route, { open(t) }, { Icon(t.icon, null) }, label = { TabLabel(t.label) }) }
                         }
                     }
                 }
@@ -204,12 +215,34 @@ fun DongRoot(vm: AppViewModel = viewModel()) {
         ) { pad ->
             // The keyboard shrinks the content instead of covering it; lists then scroll the focused
             // field into view (testers had to close the keyboard to see what they were filling).
-            Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
-                if (isTab) Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { UpdateCard(vm.updater) }
-                DongNavHost(nav, vm)
+            Row(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
+                // Tablet, landscape or a wide window: tabs at the side, so a short window keeps its height.
+                if (isTab && wide) NavigationRail(Modifier.verticalScroll(rememberScrollState()), windowInsets = WindowInsets(0)) {
+                    tabs.forEach { t -> NavigationRailItem(route == t.route, { open(t) }, { Icon(t.icon, null) }, label = { TabLabel(t.label) }) }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    if (isTab) Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { UpdateCard(vm.updater) }
+                    DongNavHost(nav, vm)
+                }
             }
         }
     }
+}
+
+/**
+ * One line always: with a large system font «هزینه‌ها» broke at its ZWNJ. Tab names grow up to 1.3
+ * and then stop, as in Android's own apps: past that five of them do not fit side by side.
+ */
+@Composable
+private fun TabLabel(text: String) {
+    MaxFontScale(1.3f) { FitText(text) }
+}
+
+/** For the bars, whose height is fixed by Material: text grows with the font size only up to [max]. */
+@Composable
+private fun MaxFontScale(max: Float, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(max)), content = content)
 }
 
 /** The «what is this page?» text for [route], or null where the page explains itself. */

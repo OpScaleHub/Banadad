@@ -125,5 +125,31 @@ fun billedUnits(d: ReportData, periodId: String): Set<String> {
 fun isBilled(d: ReportData, p: com.github.opscalehub.dong.data.db.PeriodEntity): Boolean =
     p.status == PeriodStatus.FINALIZED || Insights.postedCharges(d, p.id).any { it.third != 0L }
 
+/**
+ * The month whose collection matters today: the current one as soon as it is charged (a prepaid month
+ * is, on its first day), else the latest one that was. A month closed a day or two early must not
+ * stay on Home after the next one has started. Months made ahead of time wait their turn.
+ */
+fun collectionMonth(d: ReportData, today: Long): com.github.opscalehub.dong.data.db.PeriodEntity? {
+    val s = Insights.settle(d)
+    return d.periods.filter { it.startDate <= today && s.billed(it.id) > 0 }.maxByOrNull { it.startDate }
+}
+
+data class Overdue(val period: com.github.opscalehub.dong.data.db.PeriodEntity, val units: Int)
+
+/**
+ * The latest month whose payment deadline has passed, and how many units still owe for it or earlier.
+ * The new month's charge is not late yet, so it neither counts nor hides older debts. Null when none.
+ */
+fun overdue(d: ReportData, today: Long): Overdue? {
+    val late = d.periods.filter { p -> p.dueDate?.let { today > it } == true && isBilled(d, p) }
+    val last = late.maxByOrNull { it.endDate } ?: return null
+    val ids = late.map { it.id }.toSet()
+    val months = d.periods.map { it.id }.toSet()
+    // Debts of no month (from before the app, special charges, corrections) are late once that deadline passed too.
+    val units = Insights.settle(d).debits.filter { it.open > 0 && (it.periodId in ids || (it.periodId !in months && it.date <= last.dueDate!!)) }.map { it.unitId }.toSet()
+    return if (units.isEmpty()) null else Overdue(last, units.size)
+}
+
 /** The latest month that has a bill (closed, or charged in advance). */
 fun lastBilled(d: ReportData) = d.periods.filter { isBilled(d, it) }.maxByOrNull { it.endDate }

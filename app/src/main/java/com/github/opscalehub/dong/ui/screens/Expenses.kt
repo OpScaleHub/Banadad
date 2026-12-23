@@ -54,6 +54,7 @@ import com.github.opscalehub.dong.ui.DateInput
 import com.github.opscalehub.dong.ui.Dropdown
 import com.github.opscalehub.dong.ui.FormDialog
 import com.github.opscalehub.dong.ui.Hint
+import com.github.opscalehub.dong.ui.MainAndTrailing
 import com.github.opscalehub.dong.ui.KeyValue
 import com.github.opscalehub.dong.ui.NumberInput
 import com.github.opscalehub.dong.ui.ReasonDialog
@@ -101,14 +102,13 @@ fun ExpensesScreen(vm: AppViewModel, nav: NavController) {
                     val p = paid?.get(e.id)
                     SectionCard {
                         ClickRow({ nav.navigate(Routes.expense(e.id)) }) {
-                            Column(Modifier.weight(1f)) {
+                            MainAndTrailing({
                                 Text(e.description, style = MaterialTheme.typography.titleMedium)
                                 Hint("${Fmt.date(e.date, building.calendar)}، ${categories.firstOrNull { it.id == e.categoryId }?.name ?: ""}")
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
+                            }) { Column(horizontalAlignment = Alignment.End) {
                                 Text(money(e.amountMinor), style = MaterialTheme.typography.titleSmall)
                                 if (p != null) Hint(paymentStatus(e, p), if (e.status == ExpenseStatus.ACTIVE && p < e.amountMinor) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            } }
                         }
                     }
                 }
@@ -275,7 +275,7 @@ fun ExpenseScreen(vm: AppViewModel, nav: NavController, expenseId: String) {
                 }
                 if (weighted) {
                     com.github.opscalehub.dong.ui.MultiplierEditor(
-                        active.map { com.github.opscalehub.dong.ui.MultiplierRow("${S.unit} ${Fmt.ltr(it.label)} (${S.floor} ${Fmt.number(it.floor.toLong())})", it.floor) },
+                        active.map { com.github.opscalehub.dong.ui.MultiplierRow("${S.unit} ${Fmt.ltr(it.label)} (${Fa.floor(it.floor)})", it.floor) },
                         active.map { u -> currentBasis!!.weights[u.id]?.let { com.github.opscalehub.dong.ui.weightToHalves(it, currentBasis.scale) } ?: 2L },
                     ) { h -> policy.reset(AllocationPolicy.single(com.github.opscalehub.dong.ui.weightedFromHalves(active.map { it.id }, h))); policyTouched = true }
                 }
@@ -770,7 +770,7 @@ private fun SpecialChargeDialog(vm: AppViewModel, buildingId: String, close: () 
             if (weighted == null) policy = AllocationPolicy.single(Basis.Weighted(rows.associate { it.id to 1L }))
         }
         if (weighted != null) com.github.opscalehub.dong.ui.MultiplierEditor(
-            rows.map { com.github.opscalehub.dong.ui.MultiplierRow("${S.unit} ${Fmt.ltr(it.label)} (${S.floor} ${Fmt.number(it.floor.toLong())})", it.floor) },
+            rows.map { com.github.opscalehub.dong.ui.MultiplierRow("${S.unit} ${Fmt.ltr(it.label)} (${Fa.floor(it.floor)})", it.floor) },
             rows.map { u -> weighted.weights[u.id]?.let { com.github.opscalehub.dong.ui.weightToHalves(it, weighted.scale) } ?: 2L },
         ) { h -> policy = AllocationPolicy.single(com.github.opscalehub.dong.ui.weightedFromHalves(rows.map { it.id }, h)) }
         preview?.let { pv ->

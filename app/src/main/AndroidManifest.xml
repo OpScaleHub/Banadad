@@ -31,9 +31,12 @@
         <receiver
             android:name=".update.UpdateReceiver"
             android:exported="false" />
+        <!-- Compose re-lays out by itself on rotation, split screen, folding and font or display size
+             changes; recreating the activity would close open dialogs and lose what was typed. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|navigation|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
