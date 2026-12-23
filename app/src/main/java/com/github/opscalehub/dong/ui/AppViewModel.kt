@@ -123,6 +123,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val audit = per { db.financeDao().observeAudit(it) }
     val billShares = per { db.periodDao().observeShares(it) }
 
+    /** Several months are due at once: they wait until the manager says the phone's date is right. */
+    data class MonthsToConfirm(val buildingId: String, val first: String, val last: String, val count: Int)
+
+    private val _monthsToConfirm = MutableStateFlow<MonthsToConfirm?>(null)
+    val monthsToConfirm: StateFlow<MonthsToConfirm?> = _monthsToConfirm
+
     /**
      * Keeps prepaid months running on their own: with a fixed monthly charge the current month
      * starts on its first day, and its first-day charge follows later changes (rates, residents,
@@ -135,7 +141,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .collect { id ->
                 if (id == null) return@collect
                 try {
-                    repos.periods.ensureCurrentMonth(id)
+                    val due = repos.periods.monthsDue(id)
+                    _monthsToConfirm.value = if (due.size > 1) MonthsToConfirm(id, due.first().name, due.last().name, due.size) else null
+                    if (due.size == 1) repos.periods.ensureCurrentMonth(id)
                     repos.periods.refreshAdvances(id)
                     // Old split bills in a building with a monthly charge go to the fund (told on Home).
                     val moved = repos.buildings.alignBillsWithMonthlyCharge(id)

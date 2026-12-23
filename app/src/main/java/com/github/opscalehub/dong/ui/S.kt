@@ -712,6 +712,10 @@ object S {
     const val backupNone = "هنوز گرفته نشده"
 
     // follow-up after the due date
+    const val dateCheckTitle = "امروز %s است؟"
+    const val dateCheckBody = "طبق تاریخ گوشی، شارژ %s ماه (از %s تا %s) هنوز ثبت نشده است. اگر تاریخ گوشی درست است، ثبتشان کنید. اگر جلوتر است، اول تاریخ گوشی را درست کنید."
+    const val dateCheckYes = "تاریخ درست است، ثبت شود"
+    const val dateCheckNo = "تنظیم تاریخ گوشی"
     const val overdueTitle = "مهلت پرداخت %s گذشت"
     const val overdueBody = "%s واحد هنوز بدهکارند. برایشان یادآوری بفرستید."
     const val overdueCard = " شماره کارت ساختمان هم در پیام هست."

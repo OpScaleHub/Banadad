@@ -504,19 +504,26 @@ class PeriodRepository(private val r: Repos) {
      * month is created on its first day (if it does not overlap an existing one) and charged.
      */
     suspend fun ensureCurrentMonth(buildingId: String): String? = r.tx {
-        if (!prepaid(buildingId)) return@tx null
-        val all = dao.periods(buildingId)
-        if (all.isEmpty()) return@tx null
-        // Months missed while the app was not opened are created too, so none goes uncharged.
-        var next = all.maxOf { it.endDate } + 1
         var last: String? = null
-        var guard = 0
-        while (next <= r.clock.today() && guard++ < 24) {
+        monthsDue(buildingId).forEach { m -> last = create(buildingId, m.name, m.start, m.end) }
+        last
+    }
+
+    /**
+     * The months [ensureCurrentMonth] would create and charge now. Months missed while the app was
+     * not opened are included, so none goes uncharged. One is the normal turn of the month; more
+     * means a long absence or a phone whose clock is ahead, so the manager is asked first.
+     */
+    suspend fun monthsDue(buildingId: String): List<SampleData.Month> {
+        if (!prepaid(buildingId)) return emptyList()
+        var next = (dao.periods(buildingId).maxOfOrNull { it.endDate } ?: return emptyList()) + 1
+        val due = mutableListOf<SampleData.Month>()
+        while (next <= r.clock.today() && due.size < 24) {
             val m = SampleData.monthAfter(next - 1)
-            last = create(buildingId, m.name, m.start, m.end)
+            due += m
             next = m.end + 1
         }
-        last
+        return due
     }
 
     /**

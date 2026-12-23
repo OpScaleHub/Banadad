@@ -69,6 +69,23 @@ class MonthTurnTest {
         assertEquals(azar.id, collectionMonth(ReportRepository(r).load(f), clock.day)!!.id)
     }
 
+    @Test
+    fun `several months due at once are listed first, and created only when confirmed`() = runBlocking {
+        val b = r.buildings.setup("ساعت", "", true, 1000, drafts, 0, 0, fixed)
+        val azar = periods(b).single()
+        assertTrue(r.periods.monthsDue(b).isEmpty())
+        clock.day = azar.endDate + 1
+        assertEquals("the normal turn of the month", 1, r.periods.monthsDue(b).size)
+        clock.day = azar.endDate + 100 // clock far ahead, or a long absence
+        val due = r.periods.monthsDue(b)
+        assertEquals(4, due.size)
+        r.buildings.saveMonthlyCharge(b, BuildingRepository.ChargePlan.Fixed(perUnit = rate * 2))
+        assertEquals("changing the charge does not create them", 1, periods(b).size)
+        r.periods.ensureCurrentMonth(b)
+        assertEquals(due.map { it.name }, periods(b).drop(1).map { it.name })
+        assertTrue(r.periods.monthsDue(b).isEmpty())
+    }
+
     /** Every day from Bahman of a leap year to Ordibehesht two years later, opening the app twice a day. */
     @Test
     fun `no gap, overlap or double charge across leap and ordinary Esfand`() = runBlocking {

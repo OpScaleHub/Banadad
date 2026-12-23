@@ -342,7 +342,8 @@ class BuildingRepository(private val r: Repos) {
             if (!wasPrepaid) r.db.periodDao().updatePeriod(p.copy(dueDate = r.periods.defaultDue(buildingId, p.startDate, p.endDate)))
             r.periods.postAdvance(p.id)
         }
-        r.periods.ensureCurrentMonth(buildingId)
+        // Several months at once are confirmed on Home first.
+        if (r.periods.monthsDue(buildingId).size < 2) r.periods.ensureCurrentMonth(buildingId)
         moved
     }
 

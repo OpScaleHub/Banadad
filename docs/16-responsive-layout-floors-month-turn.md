@@ -65,5 +65,6 @@ walkthrough. Water readings, months, settings, and backup/restore use the same c
 
 ## Known limits
 
-- A phone whose clock is wrong and far ahead creates and charges the months in between (at most 24 at a time).
-  This was already so. Open months can be deleted, which reverses their charge.
+- If two or more months are due at once (clock far ahead, or a long absence), Home asks whether the phone's date
+  is right before creating and charging them. A clock ahead by less than that still starts one month early.
+  Open months can be deleted, which reverses their charge.
