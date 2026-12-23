@@ -60,7 +60,9 @@ import com.github.opscalehub.dong.ui.ClickRow
 import com.github.opscalehub.dong.ui.DateInput
 import com.github.opscalehub.dong.ui.Divider
 import com.github.opscalehub.dong.ui.Dropdown
+import com.github.opscalehub.dong.ui.FloorStepper
 import com.github.opscalehub.dong.ui.FormDialog
+import com.github.opscalehub.dong.ui.MainAndTrailing
 import com.github.opscalehub.dong.ui.Hint
 import com.github.opscalehub.dong.ui.rememberMoney
 import com.github.opscalehub.dong.ui.KeyValue
@@ -148,7 +150,7 @@ fun UnitsScreen(vm: AppViewModel, nav: NavController, collect: Boolean = false) 
                     val max = top.maxOfOrNull { it.total } ?: 1
                     top.forEach { a ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(units.firstOrNull { it.id == a.unitId }?.label ?: "", Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium)
+                            com.github.opscalehub.dong.ui.FitText(units.firstOrNull { it.id == a.unitId }?.let { Fmt.ltr(it.label) } ?: "", Modifier.width(64.dp), style = MaterialTheme.typography.labelMedium)
                             AgingBar(Insights.AgeBucket.entries.map { a.buckets.getValue(it) }, max, Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
                             Text(money(a.total), style = MaterialTheme.typography.labelMedium)
@@ -169,13 +171,14 @@ fun UnitsScreen(vm: AppViewModel, nav: NavController, collect: Boolean = false) 
             }
             if (!collect) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                    MainAndTrailing({
                         if (!reordering) SingleChoice(UnitFilter.entries, filter, { filter = it }) {
                             when (it) { UnitFilter.ALL -> S.allUnits; UnitFilter.OWES -> S.owes; UnitFilter.SETTLED -> S.settledOrCredit }
                         }
-                    }
-                    if (units.size > 1) TextButton(onClick = { reordering = !reordering; filter = UnitFilter.ALL }) {
-                        Text(if (reordering) S.reorderDone else S.reorderUnits)
+                    }) {
+                        if (units.size > 1) TextButton(onClick = { reordering = !reordering; filter = UnitFilter.ALL }) {
+                            Text(if (reordering) S.reorderDone else S.reorderUnits)
+                        }
                     }
                 }
                 if (reordering) Hint(S.moveHint)
@@ -197,7 +200,7 @@ fun UnitsScreen(vm: AppViewModel, nav: NavController, collect: Boolean = false) 
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text("${S.unit} ${Fmt.ltr(u.label)}", style = MaterialTheme.typography.titleMedium)
-                            Hint("${S.floor} ${Fmt.number(u.floor.toLong())}")
+                            Hint(Fa.floor(u.floor))
                         }
                         MoveButtons(if (i > 0) ({ move(i - 1) }) else null, if (i < units.size - 1) ({ move(i + 1) }) else null)
                     }
@@ -209,12 +212,11 @@ fun UnitsScreen(vm: AppViewModel, nav: NavController, collect: Boolean = false) 
                     ClickRow({ nav.navigate(Routes.unit(u.id)) }) {
                         UnitChip(u.label, if (u.active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                         Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
+                        MainAndTrailing({
                             Text("${S.unit} ${Fmt.ltr(u.label)}" + if (!u.active) " (${S.inactive})" else "", style = MaterialTheme.typography.titleMedium)
-                            Hint("${S.floor} ${Fmt.number(u.floor.toLong())}، ${if (u.areaCentiM2 > 0) Fa.quantity(QuantityKind.AREA_CENTI_M2, u.areaCentiM2) + "، " else ""}${Fmt.number((current[u.id] ?: 0).toLong())} ${S.people}" +
+                            Hint("${Fa.floor(u.floor)}، ${if (u.areaCentiM2 > 0) Fa.quantity(QuantityKind.AREA_CENTI_M2, u.areaCentiM2) + "، " else ""}${Fmt.number((current[u.id] ?: 0).toLong())} ${S.people}" +
                                 parkingText(assignments.count { it.unitId == u.id && it.effectiveTo == null }))
-                        }
-                        if (report != null) BalanceText(balances[u.id] ?: 0)
+                        }) { if (report != null) BalanceText(balances[u.id] ?: 0) }
                     }
                     if (collect) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { paying = u }, Modifier.weight(1f)) { Text(S.payNow) }
@@ -245,7 +247,7 @@ internal fun UnitDialog(vm: AppViewModel, unit: UnitEntity?, buildingId: String,
     val nowPeople = unit?.let { currentOccupants(occ, vm.today)[it.id] } ?: 1
     val nowParking = unit?.let { u -> assignments.count { it.unitId == u.id && it.effectiveTo == null } } ?: 0
     var label by rememberSaveable { mutableStateOf(unit?.label ?: "") }
-    val floor = rememberCount(unit?.floor?.toLong() ?: 1)
+    var floor by rememberSaveable { mutableStateOf(unit?.floor ?: 1) }
     val area = rememberCubic(unit?.areaCentiM2?.times(10))
     var active by rememberSaveable { mutableStateOf(unit?.active ?: true) }
     var notes by rememberSaveable { mutableStateOf(unit?.notes ?: "") }
@@ -254,19 +256,19 @@ internal fun UnitDialog(vm: AppViewModel, unit: UnitEntity?, buildingId: String,
     val areaCenti = area.value?.let { it / 10 }
     FormDialog(if (unit == null) S.newUnit else S.editUnit, close, {
         vm.run(S.saved, onSuccess = close) {
-            val e = unit?.copy(label = label, floor = floor.value!!.toInt(), areaCentiM2 = areaCenti!!, active = active, notes = notes)
-                ?: UnitEntity(newId(), buildingId, floor.value!!.toInt(), label, areaCenti!!, active, notes, vm.repos.buildings.nextUnitSortOrder(buildingId))
+            val e = unit?.copy(label = label, floor = floor, areaCentiM2 = areaCenti!!, active = active, notes = notes)
+                ?: UnitEntity(newId(), buildingId, floor, label, areaCenti!!, active, notes, sortOrder = 0)
             vm.repos.tx {
-                vm.repos.buildings.saveUnit(e)
+                if (unit == null) vm.repos.buildings.addUnit(e) else vm.repos.buildings.saveUnit(e)
                 val n = people.value!!.toInt()
                 if (unit == null) vm.repos.buildings.setOccupancy(e.id, vm.today - 3650, n)
                 else if (n != nowPeople) vm.repos.buildings.setOccupancy(e.id, vm.today, n)
                 if (parking != nowParking) vm.repos.buildings.setParkingCount(e.id, parking, vm.today)
             }
         }
-    }, canConfirm = label.isNotBlank() && floor.valid && areaCenti != null && (people.value ?: -1) >= 0) {
+    }, canConfirm = label.isNotBlank() && areaCenti != null && (people.value ?: -1) >= 0) {
         TextInput(S.unitLabel, label, { label = it }, error = if (label.isBlank()) S.required else null)
-        NumberInput(S.floor, floor)
+        FloorStepper(floor) { floor = it }
         NumberInput(S.area, area)
         NumberInput(S.occupants, people, supporting = if (unit == null) null else S.occupancyFromToday)
         Text(S.parkingLabel, style = MaterialTheme.typography.labelLarge)
@@ -314,7 +316,7 @@ fun UnitScreen(vm: AppViewModel, nav: NavController, unitId: String) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${S.unit} ${Fmt.ltr(unit.label)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Hint("${S.floor} ${Fmt.number(unit.floor.toLong())}، ${if (unit.areaCentiM2 > 0) Fa.quantity(QuantityKind.AREA_CENTI_M2, unit.areaCentiM2) + "، " else ""}${Fmt.number((currentOccupants(occ, vm.today)[unit.id] ?: 0).toLong())} ${S.people}" +
+                        Hint("${Fa.floor(unit.floor)}، ${if (unit.areaCentiM2 > 0) Fa.quantity(QuantityKind.AREA_CENTI_M2, unit.areaCentiM2) + "، " else ""}${Fmt.number((currentOccupants(occ, vm.today)[unit.id] ?: 0).toLong())} ${S.people}" +
                             parkingText(assignments.count { it.unitId == unit.id && it.effectiveTo == null }))
                     }
                 }

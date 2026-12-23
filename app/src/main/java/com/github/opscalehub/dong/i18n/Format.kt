@@ -155,7 +155,7 @@ object Fmt {
         return whole * p + if (whole < 0) -frac else frac
     }
 
-    fun parseLong(text: String): Long? = latin(text).trim().toLongOrNull()
+    fun parseLong(text: String): Long? = latin(text).trim().replace('−', '-').toLongOrNull()
 
     fun date(epochDay: Long, calendar: CalendarSystem = CalendarSystem.JALALI, persian: Boolean = true): String {
         val s = when (calendar) {

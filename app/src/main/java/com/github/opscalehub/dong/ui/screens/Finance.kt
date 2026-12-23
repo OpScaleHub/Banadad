@@ -41,6 +41,7 @@ import com.github.opscalehub.dong.ui.DateInput
 import com.github.opscalehub.dong.ui.Dropdown
 import com.github.opscalehub.dong.ui.FormDialog
 import com.github.opscalehub.dong.ui.Hint
+import com.github.opscalehub.dong.ui.MainAndTrailing
 import com.github.opscalehub.dong.ui.KeyValue
 import com.github.opscalehub.dong.ui.NumberInput
 import com.github.opscalehub.dong.ui.NumberFieldState
@@ -114,14 +115,15 @@ fun FinanceScreen(vm: AppViewModel, nav: NavController) {
             val e = entries[i]
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                    MainAndTrailing({
                         Text(Fa.entryType(e.type) + if (e.id in reversed) "، ${S.reversedBadge}" else "", style = MaterialTheme.typography.bodyMedium)
-                        Hint(listOfNotNull(Fmt.date(e.entryDate, building.calendar), e.unitId?.let { id -> "${S.unit} ${units.firstOrNull { it.id == id }?.label ?: ""}" },
+                        Hint(listOfNotNull(Fmt.date(e.entryDate, building.calendar), e.unitId?.let { id -> "${S.unit} ${units.firstOrNull { it.id == id }?.let { Fmt.ltr(it.label) } ?: ""}" },
                             e.memo.takeIf { it.isNotBlank() }, e.method.takeIf { it.isNotBlank() }, e.reference.takeIf { it.isNotBlank() }).joinToString("، "))
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        amounts?.get(e.id)?.let { Text(money(it), style = MaterialTheme.typography.titleSmall) }
-                        if (e.type in reversible && e.id !in reversed) TextButton(onClick = { reversing = e }) { Text(S.reverse) }
+                    }) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            amounts?.get(e.id)?.let { Text(money(it), style = MaterialTheme.typography.titleSmall) }
+                            if (e.type in reversible && e.id !in reversed) TextButton(onClick = { reversing = e }) { Text(S.reverse) }
+                        }
                     }
                 }
             }

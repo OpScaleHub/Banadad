@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.github.opscalehub.dong.domain.building.Floors
 import com.github.opscalehub.dong.i18n.Fmt
 
 /** One row of the multiplier editor: what the person sees, and the floor for «بر اساس طبقه». */
@@ -54,15 +55,15 @@ fun multiplierLabel(halves: Long): String {
 /**
  * Per-unit multipliers in plain terms: «½، ۱ برابر، ۲ برابر…» instead of raw weights. A unit at
  * «۲ برابر» pays twice what a «۱ برابر» unit pays. «بر اساس طبقه» sets each unit to its floor
- * number (ground floor 0 = exempt). [halves] and [onChange] count in halves (see [MULTIPLIER_CHOICES]).
+ * number (ground floor = exempt; floor −2 counts as 2, the floors the lift travels). [halves] and [onChange] count in halves (see [MULTIPLIER_CHOICES]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiplierEditor(rows: List<MultiplierRow>, halves: List<Long>, onChange: (List<Long>) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Hint(S.multipliersHint)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onChange(rows.map { it.floor.coerceAtLeast(0).toLong() * 2 }) }) { Text(S.byFloor) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onChange(rows.map { Floors.travelled(it.floor).toLong() * 2 }) }) { Text(S.byFloor) }
             OutlinedButton(onClick = { onChange(rows.map { 2L }) }) { Text(S.allOne) }
         }
         rows.forEachIndexed { i, r ->

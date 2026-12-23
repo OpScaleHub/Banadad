@@ -38,9 +38,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.github.opscalehub.dong.ui.FitText
 import com.github.opscalehub.dong.ui.theme.LocalViz
 
 /*
@@ -54,7 +54,9 @@ private val DataEnd = 4.dp
 
 /** Progress ring with a hero figure in the middle (single series: no legend). */
 @Composable
-fun Ring(perMille: Int, center: String, caption: String, color: Color = MaterialTheme.colorScheme.primary, size: Dp = 132.dp, description: String = "$center $caption") {
+fun Ring(perMille: Int, center: String, caption: String, color: Color = MaterialTheme.colorScheme.primary, baseSize: Dp = 132.dp, description: String = "$center $caption") {
+    // Grows with the text inside it.
+    val size = baseSize * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     val viz = LocalViz.current
     Box(Modifier.size(size).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
@@ -73,6 +75,31 @@ fun Ring(perMille: Int, center: String, caption: String, color: Color = Material
     }
 }
 
+/**
+ * A month's collection: the ring and its three figures. Side by side when they fit, else the ring on
+ * top. Each figure is a name over an amount, so an amount never breaks across lines.
+ */
+@Composable
+fun CollectionFigures(perMille: Int, percent: String, caption: String, description: String, figures: List<Triple<String, String, Color>>) {
+    @Composable
+    fun Figures(modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        figures.forEach { (name, amount, color) ->
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FitText(amount, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = color)
+            }
+        }
+    }
+    if (com.github.opscalehub.dong.ui.cramped()) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Ring(perMille, percent, caption, description = description)
+        Figures(Modifier.fillMaxWidth())
+    } else Row(verticalAlignment = Alignment.CenterVertically) {
+        Ring(perMille, percent, caption, description = description)
+        Spacer(Modifier.width(16.dp))
+        Figures(Modifier.weight(1f))
+    }
+}
+
 data class HBar(val label: String, val value: Long, val valueText: String, val note: String? = null, val noteColor: Color? = null)
 
 /**
@@ -87,7 +114,7 @@ fun HBars(items: List<HBar>, color: Color = LocalViz.current.categorical[0], ref
         items.forEach { b ->
             Column(Modifier.semantics(mergeDescendants = true) {}) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(b.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(b.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     if (b.note != null) Text(b.note, style = MaterialTheme.typography.labelSmall, color = b.noteColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
                     Text(b.valueText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -180,8 +207,8 @@ fun GroupedColumns(groups: List<ColumnGroup>, seriesNames: List<String>, format:
         Box(Modifier.fillMaxWidth().height(1.dp).background(viz.baseline))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             groups.forEachIndexed { gi, g ->
-                Text(g.label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1,
-                    overflow = TextOverflow.Clip, fontWeight = if (gi == selected) FontWeight.Bold else FontWeight.Normal)
+                FitText(g.label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                    fontWeight = if (gi == selected) FontWeight.Bold else FontWeight.Normal)
             }
         }
         groups.getOrNull(selected)?.let { g ->
@@ -229,12 +256,22 @@ fun Waterfall(steps: List<Step>, format: (Long) -> String, height: Dp = 150.dp) 
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(viz.baseline))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        fun amount(s: Step) = if (!s.total && s.value > 0) com.github.opscalehub.dong.i18n.Fmt.signed(true, format(s.value)) else format(s.value)
+        if (com.github.opscalehub.dong.ui.cramped() || bars.size > 4) {
+            // No room for an amount under each column: the same names and amounts as a list, in column order.
+            bars.forEach { b ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(b.color))
+                    Spacer(Modifier.width(8.dp))
+                    Text(b.step.label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    Text(amount(b.step), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             bars.forEach { b ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(b.step.label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 2)
-                    Text(if (!b.step.total && b.step.value > 0) com.github.opscalehub.dong.i18n.Fmt.signed(true, format(b.step.value)) else format(b.step.value), style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1)
+                    Text(b.step.label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                    FitText(amount(b.step), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 }
             }
         }

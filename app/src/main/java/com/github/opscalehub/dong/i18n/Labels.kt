@@ -26,6 +26,19 @@ import com.github.opscalehub.dong.domain.period.Severity
  * language later means providing another implementation of these functions.
  */
 object Fa {
+    /** «طبقه منفی ۲»، «همکف»، «طبقه ۳»: the minus as a word, since a sign drifts in right-to-left text. */
+    fun floor(n: Int): String = if (n == 0) "همکف" else "طبقه ${floorShort(n)}"
+
+    fun floorShort(n: Int): String = when {
+        n == 0 -> "همکف"
+        n < 0 -> "منفی ${Fmt.digits((-n).toString())}"
+        else -> Fmt.digits(n.toString())
+    }
+
+    /** Label of generated unit [number] on [floor]: «۲-۱»، «همکف ۱»، «منفی ۱-۲». Managers can rename it. */
+    fun unitLabel(floor: Int, number: Int): String =
+        if (floor == 0) "همکف ${Fmt.digits(number.toString())}" else "${floorShort(floor)}-${Fmt.digits(number.toString())}"
+
     fun entryType(t: EntryType) = when (t) {
         EntryType.OPENING -> "مانده افتتاحیه"
         EntryType.EXPENSE -> "ثبت هزینه"

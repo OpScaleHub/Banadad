@@ -154,6 +154,8 @@ docs/          requirements, domain model, plan, architecture, tests, roadmap
 12. [Message for testers](docs/12-tester-message.md)
 13. [**Project history, decisions and lessons** — start here when resuming](docs/13-project-history-and-lessons.md)
 14. [Usability test protocol and KPIs](docs/14-usability-test-protocol.md)
+15. [Rebrand to بناداد: audit and plan](docs/15-rebrand-banadad-audit.md)
+16. [Responsive layout, floors below ground, turn of the month](docs/16-responsive-layout-floors-month-turn.md)
 
 All sample data in this repository is synthetic.
 

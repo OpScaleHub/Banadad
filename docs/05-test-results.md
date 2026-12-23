@@ -210,3 +210,11 @@ What changed in each release, and why, is in docs/13. These are the results at 0
 | Unit + Robolectric, incl. `ReceiptsAndPayToTest` (card/IBAN grouping kept left-to-right, reminder with deadline and payment line, bill rows only while owed, receipt amount/method/reference/balance, undo of a payment as a reversal, only resident payments have receipts, backup reminder rule) and migration 5→6 | 160 tests, 0 failures |
 | Instrumented E2E on `qg2` (dismisses the backup offer after closing; checks the payment-saved dialog offers a receipt) | 1/1 pass |
 | Emulator by hand: overdue card on Home; help dialog; payment details saved in Settings and printed on the bill image (groups in the right order); payment-saved dialog → receipt image; undo of a payment restores the balance; undo snackbar on a new expense voids it; backup card on a non-demo building disappears after saving a backup; backup offer after closing a month | OK |
+
+## 0.13.0 — turn of the month, floors, responsive layout
+
+| Check | Result |
+|---|---|
+| Unit + Robolectric (12 new: `MonthTurnTest`, `FloorsTest`, `WizardRowsTest`) | 192/192 pass |
+| Instrumented on `qg2` (API 34): E2E 1, `ResponsiveTest` 9 (eight window/font sizes, wizard kept on rotation and recreation) | 10/10 pass |
+| Emulator, clock moved to 1 Bahman with the app open: 0.12.1 does not start Bahman, not even after leaving and returning; 0.13.0 does within a minute, charged once | fixed |

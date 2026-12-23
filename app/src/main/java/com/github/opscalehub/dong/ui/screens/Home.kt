@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,7 +53,8 @@ import com.github.opscalehub.dong.ui.ScreenList
 import com.github.opscalehub.dong.ui.SectionCard
 import com.github.opscalehub.dong.ui.SectionTitle
 import com.github.opscalehub.dong.ui.StatTile
-import com.github.opscalehub.dong.ui.charts.Ring
+import com.github.opscalehub.dong.ui.MainAndTrailing
+import com.github.opscalehub.dong.ui.charts.CollectionFigures
 import com.github.opscalehub.dong.ui.money
 
 private data class StepState(val title: String, val sub: String, val done: Boolean, val enabled: Boolean, val onClick: () -> Unit)
@@ -190,11 +192,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
             // ---- after the deadline: who still owes --------------------------------
             item {
                 val d = report ?: return@item
-                val p = com.github.opscalehub.dong.data.lastBilled(d) ?: return@item
-                val due = p.dueDate ?: return@item
-                val debtors = d.balances.units.count { it.value > 0 }
-                if (vm.today <= due || debtors == 0) return@item
-                NoticeCard(S.overdueTitle.format(p.name), S.overdueBody.format(Fmt.number(debtors.toLong())) + if (building.payAccount.isNotBlank()) S.overdueCard else "", S.overdueAction, error = true) { nav.navigate(Routes.COLLECT) }
+                val late = com.github.opscalehub.dong.data.overdue(d, vm.today) ?: return@item
+                NoticeCard(S.overdueTitle.format(late.period.name), S.overdueBody.format(Fmt.number(late.units.toLong())) + if (building.payAccount.isNotBlank()) S.overdueCard else "", S.overdueAction, error = true) { nav.navigate(Routes.COLLECT) }
             }
             // ---- backup reminder: the data lives only on this phone ----------------
             item {
@@ -215,44 +214,30 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
                 val bal = report?.balances
                 if (bal != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile(S.availableCash, money(bal.cashTotal), Modifier.weight(1f), sub = LocalUnit())
-                            StatTile(S.outstandingDebts, money(bal.outstandingDebts), Modifier.weight(1f),
+                        com.github.opscalehub.dong.ui.TilePair({ m -> StatTile(S.availableCash, money(bal.cashTotal), m, sub = LocalUnit()) }, { m ->
+                            StatTile(S.outstandingDebts, money(bal.outstandingDebts), m,
                                 sub = "${Fmt.number(bal.units.values.count { it > 0 }.toLong())} ${S.debtorUnits}",
                                 valueColor = if (bal.outstandingDebts > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                                 onClick = { nav.navigate(Routes.UNITS) })
-                        }
+                        })
                         // One bucket: the reserve fund appears only when it holds money (older or demo
                         // buildings), and unpaid bills only when there are some.
                         val reserve = funds.filter { it.kind == FundKind.RESERVE }.sumOf { bal.funds[it.id] ?: 0 }
                         val showReserve = reserve != 0L
                         val showPayables = bal.payablesTotal != 0L
-                        if (showReserve || showPayables) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (showReserve) StatTile(S.reserveFund, money(reserve), Modifier.weight(1f))
-                            if (showPayables) StatTile(S.payables, money(bal.payablesTotal), Modifier.weight(1f), onClick = { nav.navigate(Routes.EXPENSES) })
-                        }
+                        val tiles = listOfNotNull<@Composable (Modifier) -> Unit>(
+                            if (showReserve) ({ m -> StatTile(S.reserveFund, money(reserve), m) }) else null,
+                            if (showPayables) ({ m -> StatTile(S.payables, money(bal.payablesTotal), m, sub = LocalUnit(), onClick = { nav.navigate(Routes.EXPENSES) }) }) else null)
+                        if (tiles.isNotEmpty()) com.github.opscalehub.dong.ui.TilePair(tiles[0], tiles.getOrNull(1))
                         if (!bal.reconciles) Hint(S.ledgerNotOk, MaterialTheme.colorScheme.error)
                     }
                 }
             }
-            // ---- collection of the latest closed month ------------------------
+            // ---- collection of the month being collected now ------------------
             item {
                 val d = report ?: return@item
-                val last = periods.filter { it.status == PeriodStatus.FINALIZED }.maxByOrNull { it.endDate } ?: return@item
-                val c = Insights.collection(d, last.id)
-                if (c.billed <= 0) return@item
-                SectionCard("${S.collectionRate} — ${last.name}") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Ring(c.perMille, Fmt.digits("${c.perMille / 10}") + "٪", S.collected,
-                            description = "${S.collectionRate}: ${money(c.collected)} ${S.of} ${money(c.billed)}")
-                        Spacer(Modifier.width(16.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${S.collected}: ${money(c.collected)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text("${S.billed}: ${money(c.billed)}", style = MaterialTheme.typography.bodyMedium)
-                            Text("${S.remaining}: ${money(c.outstanding)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
+                val p = com.github.opscalehub.dong.data.collectionMonth(d, vm.today) ?: return@item
+                CollectionCard(d, p, com.github.opscalehub.dong.ui.LocalMoney.current)
             }
             // ---- recent transactions ------------------------------------------
             item {
@@ -264,16 +249,39 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
                     if (recent.isEmpty()) Hint(S.empty)
                     recent.forEach { e ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(Fa.entryType(e.type) + (e.unitId?.let { id -> " — ${S.unit} ${units.firstOrNull { it.id == id }?.label ?: ""}" } ?: ""),
+                            MainAndTrailing({
+                                Text(Fa.entryType(e.type) + (e.unitId?.let { id -> " — ${S.unit} ${units.firstOrNull { it.id == id }?.let { Fmt.ltr(it.label) } ?: ""}" } ?: ""),
                                     style = MaterialTheme.typography.bodyMedium)
                                 Hint(Fmt.date(e.entryDate, building.calendar) + if (e.id in d.reversedEntryIds) "، ${S.reversedBadge}" else "")
-                            }
-                            Text(money(amounts[e.id] ?: 0), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            }) { Text(money(amounts[e.id] ?: 0), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** «وصول شارژ» of [p]: the same card on Home and in the reports, always in the same order. */
+@Composable
+internal fun CollectionCard(d: com.github.opscalehub.dong.data.ReportData, p: com.github.opscalehub.dong.data.db.PeriodEntity, mf: com.github.opscalehub.dong.i18n.MoneyFormat,
+                            footer: @Composable () -> Unit = {}) {
+    val s = Insights.settle(d)
+    val c = Insights.collection(d, p.id, s)
+    SectionCard("${S.collectionRate} — ${p.name}", subtitle = if (c.billed > 0) mf.unitName else null) {
+        if (c.billed <= 0) Hint(S.afterClosing)
+        else {
+            CollectionFigures(c.perMille, Fmt.digits("${c.perMille / 10}") + "٪", S.collected,
+                "${S.collectionRate} ${p.name}: ${mf.format(c.collected)} ${S.of} ${mf.format(c.billed)}",
+                listOf(
+                    Triple(S.billed, mf.format(c.billed), MaterialTheme.colorScheme.onSurface),
+                    Triple(S.collected, mf.format(c.collected), MaterialTheme.colorScheme.primary),
+                    Triple(S.remaining, mf.format(c.outstanding), if (c.outstanding > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface),
+                ))
+            // A new month starts at zero: say that last month's debts are still there.
+            val older = s.openBefore(p.startDate)
+            if (older > 0) com.github.opscalehub.dong.ui.KeyValue(S.olderDebt, mf.format(older), valueColor = MaterialTheme.colorScheme.error)
+            footer()
         }
     }
 }
@@ -304,7 +312,7 @@ private fun StepRow(n: Int, s: StepState) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(32.dp).clip(CircleShape).background(if (s.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
+            Modifier.size(32.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).clip(CircleShape).background(if (s.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             if (s.done) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
@@ -322,6 +330,7 @@ private fun StepRow(n: Int, s: StepState) {
 }
 
 /** A card that asks for one action now (and optionally «later»). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun NoticeCard(title: String, body: String, action: String, error: Boolean = false, secondary: Pair<String, () -> Unit>? = null, onClick: () -> Unit) {
     val bg = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer
@@ -330,7 +339,7 @@ private fun NoticeCard(title: String, body: String, action: String, error: Boole
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = fg)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = fg)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onClick) { Text(action) }
                 secondary?.let { (label, f) -> TextButton(onClick = f) { Text(label, color = fg) } }
             }

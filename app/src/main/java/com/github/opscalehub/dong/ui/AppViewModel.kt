@@ -3,6 +3,9 @@ package com.github.opscalehub.dong.ui
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.InvalidationTracker
@@ -59,6 +62,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Incremented on every database write; screens recompute previews and balances from it. */
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes.asStateFlow()
+    /** Today as the screens see it. A phone keeps the app in memory for days, so it must move on by itself. */
+    private val day = MutableStateFlow(repos.clock.today())
+    private var shownDay by mutableLongStateOf(day.value)
+
+    /** Called while the app is on screen: a new day updates the screens and starts a month that is due. */
+    fun refreshDay() {
+        val now = repos.clock.today()
+        if (now == day.value) return
+        shownDay = now
+        day.value = now
+    }
+
     private val observer = object : InvalidationTracker.Observer(arrayOf("buildings", "units", "occupancy", "parking_spaces", "parking_assignments",
         "meters", "meter_readings", "categories", "suppliers", "funds", "cash_accounts", "expenses", "charge_items", "water_tariffs",
         "periods", "period_revisions", "journal_entries", "journal_lines", "bill_shares")) {
@@ -115,7 +130,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private val prepaidKeeper = viewModelScope.launch {
-        combine(building, changes) { b, _ -> b?.id }
+        combine(building, changes, day) { b, _, _ -> b?.id }
             .debounce(800)
             .collect { id ->
                 if (id == null) return@collect
@@ -137,7 +152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ?: list.filter { it.status == PeriodStatus.DRAFT }.maxByOrNull { it.startDate }
             ?: list.maxByOrNull { it.startDate }
 
-    val today: Long get() = repos.clock.today()
+    val today: Long get() = shownDay
 
     fun names(): Fa.Names = object : Fa.Names {
         override fun unit(id: String?) = units.value.firstOrNull { it.id == id }?.label ?: (id ?: "—")

@@ -33,6 +33,7 @@ import com.github.opscalehub.dong.ui.AppViewModel
 import com.github.opscalehub.dong.ui.DateInput
 import com.github.opscalehub.dong.ui.EmptyState
 import com.github.opscalehub.dong.ui.Hint
+import com.github.opscalehub.dong.ui.MainAndTrailing
 import com.github.opscalehub.dong.ui.Routes
 import com.github.opscalehub.dong.ui.S
 import com.github.opscalehub.dong.ui.ScreenList
@@ -86,17 +87,15 @@ fun ReadingsScreen(vm: AppViewModel, nav: NavController) {
             val r = rows.getValue(m.id)
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                    MainAndTrailing({
                         Text(m.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Hint(r.prev?.let { "${S.previous}: ${Fmt.cubicMeters(it.valueLiters)} (${Fmt.date(it.readingDate, building.calendar)})" } ?: S.firstReading)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(
+                    }) { OutlinedTextField(
                         value = input[m.id] ?: "", onValueChange = { input[m.id] = it }, modifier = Modifier.width(140.dp),
                         label = { Text(S.m3) }, singleLine = true, isError = (r.use ?: 0) < 0 || m.id in invalid,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         visualTransformation = com.github.opscalehub.dong.ui.PersianDigitsTransformation,
-                    )
+                    ) }
                 }
                 r.use?.let { use ->
                     val unusual = use < 0 || (r.prevUse != null && r.prevUse > 0 && use > 2 * r.prevUse)
