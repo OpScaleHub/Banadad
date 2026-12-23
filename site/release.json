@@ -1,12 +1,12 @@
 {
-  "version": "0.13.0",
-  "versionCode": 30,
+  "version": "0.14.0",
+  "versionCode": 31,
   "minSdk": 26,
   "date": "2026-12-23",
   "dateJalali": "1405/10/02",
-  "sizeBytes": 7852341,
-  "sha256": "04893e86849503ad95996823e5649e29ecec265786b3248d4c1d6657a03f17c7",
+  "sizeBytes": 7868721,
+  "sha256": "60903255f3b5fe723fa47458dfc9f57036d8d626d744da9db34ee688141ba6df",
   "apk": "https://github.com/OpScaleHub/Banadad/releases/latest/download/banadad.apk",
-  "apkPinned": "https://github.com/OpScaleHub/Banadad/releases/download/v0.13.0/banadad-0.13.0.apk",
-  "notes": "https://github.com/OpScaleHub/Banadad/releases/tag/v0.13.0"
+  "apkPinned": "https://github.com/OpScaleHub/Banadad/releases/download/v0.14.0/banadad-0.14.0.apk",
+  "notes": "https://github.com/OpScaleHub/Banadad/releases/tag/v0.14.0"
 }
