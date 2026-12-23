@@ -627,6 +627,8 @@ object S {
     const val gasSharedHint = "قبض گاز به نسبت متراژ واحدها تقسیم می‌شود (اگر متراژها را ننوشته‌اید، مساوی)."
     const val chargeMeteredNote = "قبض آب هم از همین شارژ پرداخت می‌شود. اگر روزی خواستید قبض آبی را جدا و به اندازه کنتور هر واحد بگیرید، موقع ثبت قبض «جدا از واحدها گرفته شود» را بزنید."
     const val displayCurrency = "واحد نمایش مبالغ"
+    const val moneyUnitQuestion = "مبلغ‌ها را به چه واحدی می‌نویسید؟"
+    const val moneyUnitHint = "همه مبلغ‌ها با همین واحد نوشته و نشان داده می‌شوند. بعداً هم از «بیشتر ← تنظیمات» عوض می‌شود."
     const val showToman = "تومان"
     const val showRial = "ریال"
     const val zeros = "۰۰۰"

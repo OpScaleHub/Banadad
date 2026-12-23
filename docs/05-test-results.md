@@ -218,3 +218,11 @@ What changed in each release, and why, is in docs/13. These are the results at 0
 | Unit + Robolectric (12 new: `MonthTurnTest`, `FloorsTest`, `WizardRowsTest`) | 192/192 pass |
 | Instrumented on `qg2` (API 34): E2E 1, `ResponsiveTest` 9 (eight window/font sizes, wizard kept on rotation and recreation) | 10/10 pass |
 | Emulator, clock moved to 1 Bahman with the app open: 0.12.1 does not start Bahman, not even after leaving and returning; 0.13.0 does within a minute, charged once | fixed |
+
+## 0.14.0 — money unit in the wizard, date question, typing in landscape
+
+| Check | Result |
+|---|---|
+| Unit + Robolectric (new: several months due at once wait for confirmation) | 193/193 pass |
+| Instrumented on `qg2` (API 34): E2E 1, `ResponsiveTest` 10 (new: Rial chosen in the wizard after typing an amount; the field stays visible with the keyboard open at every size) | 11/11 pass |
+| Emulator, clock moved three months ahead: nothing charged until confirmed on Home, then three months | OK |

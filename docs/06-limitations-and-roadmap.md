@@ -29,7 +29,8 @@
 12. **Accessibility** was checked for labels (all actions and charts have
     accessible names/summaries) but not with a full TalkBack walkthrough.
 13. **Existing buildings keep their display unit after the v3 upgrade**
-    (Rial); switch to Toman under Settings. New buildings default to Toman.
+    (Rial); switch to Toman under Settings. New buildings choose
+    Toman (preselected) or Rial in the first step of the setup wizard (0.14.0).
 
 ## Unresolved business decisions (the administrator decides; the app offers options)
 

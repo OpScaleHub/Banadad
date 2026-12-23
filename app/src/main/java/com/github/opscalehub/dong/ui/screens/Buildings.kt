@@ -125,7 +125,8 @@ internal fun unitsProblem(rows: List<UnitRow>): String? {
  * whether units have their own water meters) → how the building charges → cash on hand and, if
  * the building is not new to accounting, each unit's debt or prepayment from before.
  * Meters and parking spaces are generated from the units, never added one by one.
- * Technical settings (rounding, currency) keep their defaults (Iran: Jalali, Toman).
+ * Toman or Rial is asked at the start: a wrong guess makes every amount ten times off.
+ * Technical settings (rounding, calendar) keep their defaults (Iran).
  * Creates everything atomically.
  */
 @Composable
@@ -152,26 +153,28 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
     var gas by rememberSaveable { mutableStateOf(false) }
     var fixed by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var basis by rememberSaveable { mutableStateOf(BuildingRepository.FixedBasis.PER_UNIT) }
-    val mf = MoneyFormat(0, 10, S.showToman)
-    val moneySaver = com.github.opscalehub.dong.ui.numberSaver({ mf.parse(it) }, true, mf.unitName)
-    val rate = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
-    val rateM2 = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
-    val ratePeople = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
-    val rateBase = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    // Read each time, so an amount already typed follows a later change of mind about the unit.
+    var toman by rememberSaveable { mutableStateOf(true) }
+    fun mf() = if (toman) MoneyFormat(0, 10, S.showToman) else MoneyFormat(0, 1, S.showRial)
+    val moneySaver = com.github.opscalehub.dong.ui.numberSaver({ mf().parse(it) }, true, { mf().unitName })
+    val rate = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf().parse(it) }, grouped = true, unitOf = { mf().unitName }) }
+    val rateM2 = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf().parse(it) }, grouped = true, unitOf = { mf().unitName }) }
+    val ratePeople = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf().parse(it) }, grouped = true, unitOf = { mf().unitName }) }
+    val rateBase = rememberSaveable(saver = moneySaver) { NumberFieldState("", { mf().parse(it) }, grouped = true, unitOf = { mf().unitName }) }
     var differ by rememberSaveable { mutableStateOf(false) }
-    val cash = rememberSaveable(saver = moneySaver) { NumberFieldState("0", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    val cash = rememberSaveable(saver = moneySaver) { NumberFieldState("0", { mf().parse(it) }, grouped = true, unitOf = { mf().unitName }) }
     // Past balances per unit, keyed by label so they survive going back and reordering.
     // An explicit answer, not a switch that defaults to off: a skipped past debt shows up nowhere.
     var pastBalances by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val pastAmounts = rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, NumberFieldState>, String>(
         { m -> m.flatMap { listOf(it.key, it.value.text) } },
-        { l -> androidx.compose.runtime.mutableStateMapOf<String, NumberFieldState>().apply { l.chunked(2).forEach { put(it[0], NumberFieldState(it[1], { t -> mf.parse(t) }, grouped = true, unit = mf.unitName)) } } },
+        { l -> androidx.compose.runtime.mutableStateMapOf<String, NumberFieldState>().apply { l.chunked(2).forEach { put(it[0], NumberFieldState(it[1], { t -> mf().parse(t) }, grouped = true, unitOf = { mf().unitName })) } } },
     )) { androidx.compose.runtime.mutableStateMapOf() }
     val pastOwes = rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>, String>(
         { m -> m.flatMap { listOf(it.key, it.value.toString()) } },
         { l -> androidx.compose.runtime.mutableStateMapOf<String, Boolean>().apply { l.chunked(2).forEach { put(it[0], it[1].toBoolean()) } } },
     )) { androidx.compose.runtime.mutableStateMapOf() }
-    fun pastField(label: String) = pastAmounts.getOrPut(label.trim()) { NumberFieldState("0", { mf.parse(it) }, grouped = true, unit = mf.unitName) }
+    fun pastField(label: String) = pastAmounts.getOrPut(label.trim()) { NumberFieldState("0", { mf().parse(it) }, grouped = true, unitOf = { mf().unitName }) }
     fun pastSigned(): List<Long?> = rows.map { signedOpening(pastField(it.label), pastOwes[it.label.trim()] ?: true) }
     val areasKnown = rows.all { (Fmt.parseCubicMeters(it.area) ?: 0) > 0 }
     fun plan(): BuildingRepository.ChargePlan.Fixed = when (basis) {
@@ -199,13 +202,21 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
     if (confirmRegenerate) com.github.opscalehub.dong.ui.ConfirmDialog(S.regenerateTitle, S.regenerateBody, { confirmRegenerate = false }, { confirmRegenerate = false; generate() }, S.generateUnitsButton)
     Column(Modifier.fillMaxWidth()) {
         LinearProgressIndicator(progress = { (step + 1) / titles.size.toFloat() }, modifier = Modifier.fillMaxWidth())
-        Text("${Fmt.number((step + 1).toLong())} ${S.of} ${Fmt.number(titles.size.toLong())} — ${titles[step]}",
+        // A phone on its side with the keyboard open has room for the field and nothing else.
+        val typingInLittleRoom = com.github.opscalehub.dong.ui.keyboardLeavesLittleRoom()
+        if (!typingInLittleRoom) Text("${Fmt.number((step + 1).toLong())} ${S.of} ${Fmt.number(titles.size.toLong())} — ${titles[step]}",
             Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
         Column(Modifier.weight(1f)) {
             when (step) {
                 0 -> ScreenList {
                     item { TextInput(S.buildingName, name, { name = it }, supporting = S.buildingNameHint) }
                     item { TextInput(S.addressOptional, address, { address = it }) }
+                    item {
+                        SectionCard(S.moneyUnitQuestion) {
+                            SingleChoice(listOf(true, false), toman, { toman = it }) { if (it) S.showToman else S.showRial }
+                            Hint(S.moneyUnitHint)
+                        }
+                    }
                     // Asked first, not hidden in Settings: older managers need bigger text from the start.
                     item {
                         val scale by vm.ui.textScale.collectAsState()
@@ -286,7 +297,7 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                             }
                             val p = plan()
                             if (p.perM2 > 0 && !areasKnown) Hint(S.needAreas, MaterialTheme.colorScheme.error)
-                            else if (rows.isNotEmpty() && p.perUnit + p.perPerson + p.perM2 > 0) Text(S.exampleShare.format(Fmt.ltr(rows[0].label), mf.withUnit(exampleFor(0))),
+                            else if (rows.isNotEmpty() && p.perUnit + p.perPerson + p.perM2 > 0) Text(S.exampleShare.format(Fmt.ltr(rows[0].label), mf().withUnit(exampleFor(0))),
                                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
                             Hint(S.chargeFixedNote)
                             if (water == BuildingRepository.WaterSetup.METERED) Hint(S.chargeMeteredNote)
@@ -311,7 +322,7 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                         }
                         item {
                             val v = pastSigned().filterNotNull()
-                            Text(S.openingSummary.format(mf.withUnit(v.filter { it > 0 }.sum()), mf.withUnit(-v.filter { it < 0 }.sum())),
+                            Text(S.openingSummary.format(mf().withUnit(v.filter { it > 0 }.sum()), mf().withUnit(-v.filter { it < 0 }.sum())),
                                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -327,8 +338,8 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
             4 -> if (!amountsOk) S.whyAmounts else if (pastBalances == null) S.whyPast else null
             else -> null
         }
-        if (why != null) Text(why, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (why != null && !typingInLittleRoom) Text(why, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!typingInLittleRoom) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (step > 0) OutlinedButton(onClick = { step-- }) { Text(S.previousStep) } else if (onCancel != null) TextButton(onClick = onCancel) { Text(S.cancel) }
             Spacer(Modifier.weight(1f))
             when (step) {
@@ -339,7 +350,7 @@ fun SetupWizard(vm: AppViewModel, onDone: () -> Unit, onCancel: (() -> Unit)? = 
                 else -> Button(onClick = {
                     vm.run(S.saved, onSuccess = onDone) {
                         val plan = if (fixed == true) plan() else BuildingRepository.ChargePlan.SplitBills
-                        val id = vm.repos.buildings.setup(name, address, true, 1000, rows.map { it.toDraft() }, cash.value ?: 0, 0, plan,
+                        val id = vm.repos.buildings.setup(name, address, toman, 1000, rows.map { it.toDraft() }, cash.value ?: 0, 0, plan,
                             BuildingRepository.SharedBills(water, gas), if (pastBalances == true) pastSigned().map { it!! } else emptyList())
                         vm.select(id)
                     }
