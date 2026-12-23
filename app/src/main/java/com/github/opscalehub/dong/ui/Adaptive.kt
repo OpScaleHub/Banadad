@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -86,4 +87,11 @@ fun FitText(text: String, modifier: Modifier = Modifier, style: TextStyle = Loca
         }
         Text(text, style = fitted, color = color, textAlign = textAlign, maxLines = 1, softWrap = false)
     }
+}
+
+/** The keyboard is open in a window too low for it and the usual headings and buttons together. */
+@Composable
+fun keyboardLeavesLittleRoom(): Boolean {
+    val low = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
+    return low && androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
 }
