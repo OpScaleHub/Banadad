@@ -162,6 +162,16 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
                     }
                 }
             }
+            // ---- several months due at once: is the phone's date right? ----------------------
+            item {
+                val due = vm.monthsToConfirm.collectAsState().value?.takeIf { it.buildingId == building.id } ?: return@item
+                val context = androidx.compose.ui.platform.LocalContext.current
+                NoticeCard(S.dateCheckTitle.format(Fmt.date(vm.today)),
+                    S.dateCheckBody.format(Fmt.number(due.count.toLong()), due.first, due.last), S.dateCheckYes,
+                    secondary = S.dateCheckNo to {
+                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DATE_SETTINGS)) }; Unit
+                    }) { vm.run(S.saved) { vm.repos.periods.ensureCurrentMonth(building.id) } }
+            }
             // ---- old split bills moved to the fund (building with a monthly charge) -----------
             item {
                 val movedAll by vm.ui.billsMoved.collectAsState()
