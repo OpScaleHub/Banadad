@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -102,11 +103,22 @@ class ResponsiveTest {
         }
     }
 
+    /** Back closes the keyboard; pressed only while one is open, or it would leave the screen. */
+    private fun closeKeyboard() {
+        if ("mInputShown=true" !in sh("dumpsys input_method")) return
+        inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        Thread.sleep(1000); rule.waitForIdle()
+    }
+
+    private fun shot(tag: String, name: String) {
+        val dir = File(inst.targetContext.filesDir, "shots").apply { mkdirs() }
+        inst.uiAutomation.takeScreenshot()?.let { b -> File(dir, "$tag-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+    }
+
     /** Checks a screen at every scroll position of its list; [tag] names the picture of its top. */
     private fun screen(tag: String, name: String) {
         rule.waitForIdle(); Thread.sleep(300)
-        val dir = File(inst.targetContext.filesDir, "shots").apply { mkdirs() }
-        inst.uiAutomation.takeScreenshot()?.let { b -> File(dir, "$tag-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+        shot(tag, name)
         checkTexts("$tag $name")
         for (i in 1..14) {
             val ok = runCatching { rule.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(i) }.isSuccess
@@ -144,7 +156,9 @@ class ResponsiveTest {
             // The reported bug: Home and the reports kept the closed month after the new one had started.
             rule.waitUntil(10_000) { rule.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() }
             screen(tag, "1home")
-            val shown = runCatching { rule.onAllNodes(hasScrollToIndexAction())[0].performScrollToNode(hasText("${S.collectionRate} — $now")) }.isSuccess
+            val shown = runCatching { // the card appears once the report has loaded
+                rule.waitUntil(15_000) { runCatching { rule.onAllNodes(hasScrollToIndexAction())[0].performScrollToNode(hasText("${S.collectionRate} — $now")) }.isSuccess }
+            }.isSuccess
             assertTrue("Home shows the collection of $now", shown)
             assertTrue(rule.onAllNodesWithText("${S.collectionRate} — ${Jalali.monthNames[prev.month - 1]}", substring = true).fetchSemanticsNodes().isEmpty())
             click(S.tabReports); wait("${S.collectionRate} — $now"); screen(tag, "3reports")
@@ -152,14 +166,22 @@ class ResponsiveTest {
             click("${S.unit} ${Fmt.ltr(Fa.unitLabel(-2, 1))}"); wait(S.payNow); screen(tag, "5unit")
             click(S.edit); wait(Fa.floor(-2)); screen(tag, "6unitedit"); click(S.cancel)
             click(S.back)
-            click(S.tabExpenses); click(S.newExpense); wait(S.amount); screen(tag, "7expense"); click(S.back)
+            click(S.tabExpenses); click(S.newExpense); wait(S.amount); screen(tag, "7expense")
+            val amount = rule.onAllNodes(hasSetTextAction() and hasText(S.amount, substring = true))[0]
+            amount.performScrollTo().performClick()
+            Thread.sleep(1200) // the keyboard slides in
+            amount.assertIsDisplayed(); shot(tag, "7keys")
+            closeKeyboard(); click(S.back)
             click(S.tabMore); screen(tag, "8more")
         }
         wipe()
         ActivityScenario.launch(MainActivity::class.java).use {
             click(S.setupTitle); wait(S.buildingName)
             rule.onNode(hasSetTextAction() and hasText(S.buildingName, substring = true)).performTextInput("آزمون")
+            Thread.sleep(1200) // the keyboard slides in
+            rule.onNode(hasSetTextAction() and hasText("آزمون", substring = true)).assertIsDisplayed()
             screen(tag, "9wizard1")
+            closeKeyboard() // the buttons are back
             click(S.next); click(S.groundUnits); click(S.generateUnitsButton); screen(tag, "9wizard2")
             click(S.next); click(S.next); click(S.chargeFixedTitle); screen(tag, "9wizard4")
         }
@@ -193,6 +215,31 @@ class ResponsiveTest {
             inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             wait("ساختمان چرخان")
             assertEquals(0, runBlocking { app.container.db.buildingDao().buildings().size })
+        }
+    }
+
+    /** The amount typed as Toman follows a change of mind to Rial: same digits, new unit, nothing multiplied. */
+    @Test
+    fun moneyUnitChosenInTheWizard() {
+        window(393, 850, 1f)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click(S.setupTitle); wait(S.buildingName)
+            rule.onNode(hasSetTextAction() and hasText(S.buildingName, substring = true)).performTextInput("ریالی")
+            click(S.next); click(S.generateUnitsButton); click(S.next); click(S.next); click(S.chargeFixedTitle)
+            rule.onNode(hasSetTextAction() and hasText(S.ratePerUnit, substring = true)).performScrollTo().performTextInput("5000000")
+            wait(S.showToman)
+            // The first Back may only close the keyboard.
+            var presses = 0
+            while (rule.onAllNodesWithText(S.moneyUnitQuestion).fetchSemanticsNodes().isEmpty() && presses++ < 6) {
+                inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); rule.waitForIdle(); Thread.sleep(700)
+            }
+            click(S.showRial); click(S.next); click(S.next); click(S.next)
+            wait(S.showRial)
+            click(S.next); click(S.openingNone); click(S.finish)
+            rule.waitUntil(15_000) { runBlocking { app.container.db.buildingDao().buildings().isNotEmpty() } }
+            val b = runBlocking { app.container.db.buildingDao().buildings().single() }
+            assertEquals(1L, b.displayDivisor)
+            assertEquals(listOf(5_000_000L), runBlocking { app.container.db.expenseDao().chargeItems(b.id).map { it.amountMinor } })
         }
     }
 }

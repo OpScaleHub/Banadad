@@ -43,6 +43,8 @@
 - Tab names stop growing at font scale 1.3 and the title bar at 1.5, because Material fixes the height of those bars.
 - Rotation, split screen and font changes no longer recreate the activity, so open dialogs keep their content.
   The wizard's rows and typed numbers and dates are also saved for when Android closes the app.
+- In a window lower than 480dp with the keyboard open, the title bar and the wizard's heading and buttons hide so
+  the field has room; they return when the keyboard closes.
 - In the wizard, Back goes one step back, and a disabled «بعدی» says what is missing.
 
 ## What was tested

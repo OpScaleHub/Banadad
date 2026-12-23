@@ -176,24 +176,25 @@ val LocalMoney = staticCompositionLocalOf { MoneyFormat() }
 @ReadOnlyComposable
 fun money(minor: Long): String = LocalMoney.current.format(minor)
 
-/** Holds the text of a numeric field and its parsed value. */
-class NumberFieldState(initial: String, private val parser: (String) -> Long?, val grouped: Boolean = false, val unit: String? = null) {
+/** Holds the text of a numeric field and its parsed value. [unitOf] is asked each time: the setup wizard can still change the money unit. */
+class NumberFieldState(initial: String, private val parser: (String) -> Long?, val grouped: Boolean = false, private val unitOf: () -> String? = { null }) {
+    val unit: String? get() = unitOf()
     var text by mutableStateOf(initial)
     val value: Long? get() = parser(text)
     val valid: Boolean get() = value != null
 }
 
 /** Keeps what was typed when Android closes the app in the background and brings it back. */
-fun numberSaver(parser: (String) -> Long?, grouped: Boolean = false, unit: String? = null) =
-    androidx.compose.runtime.saveable.Saver<NumberFieldState, String>({ it.text }, { NumberFieldState(it, parser, grouped, unit) })
+fun numberSaver(parser: (String) -> Long?, grouped: Boolean = false, unitOf: () -> String? = { null }) =
+    androidx.compose.runtime.saveable.Saver<NumberFieldState, String>({ it.text }, { NumberFieldState(it, parser, grouped, unitOf) })
 
 /** Money typed in the display unit (e.g. Toman); [value] is exact stored minor units. */
 @Composable
 fun rememberMoney(initial: Long? = null): NumberFieldState {
     val mf = LocalMoney.current
     val parse: (String) -> Long? = { mf.parse(it) }
-    return rememberSaveable(mf, saver = numberSaver(parse, true, mf.unitName)) {
-        NumberFieldState(initial?.let { Fmt.moneyIn(it, mf.minorDigits, mf.divisor, persian = false).replace(",", "") } ?: "", parse, grouped = true, unit = mf.unitName)
+    return rememberSaveable(mf, saver = numberSaver(parse, true, { mf.unitName })) {
+        NumberFieldState(initial?.let { Fmt.moneyIn(it, mf.minorDigits, mf.divisor, persian = false).replace(",", "") } ?: "", parse, grouped = true, unitOf = { mf.unitName })
     }
 }
 
