@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -174,8 +175,9 @@ fun DongRoot(vm: AppViewModel = viewModel()) {
         }
         Scaffold(
             topBar = {
-                Column {
-                    TopAppBar(
+                val typingInLittleRoom = keyboardLeavesLittleRoom()
+                Column(if (typingInLittleRoom) Modifier.statusBarsPadding() else Modifier) {
+                    if (!typingInLittleRoom) TopAppBar(
                         title = { MaxFontScale(1.5f) {
                             if (route == Routes.HOME) {
                                 TextButton(onClick = { switcher = true }) {
